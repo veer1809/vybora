@@ -23,12 +23,36 @@ const PORT = process.env.PORT || 5000;
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',') : ['http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',') : true,
     credentials: true,
   })
 );
 app.use(express.json({ limit: '1mb' }));
 app.use(morgan('dev'));
+
+// Ensure DB connection and initial seed on serverless cold starts
+let initPromise = null;
+function ensureInitialized() {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await connectDB();
+      await runSeed({ force: false });
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureInitialized();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'VYBORA API', timestamp: new Date().toISOString() });
@@ -48,15 +72,18 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 async function start() {
-  await connectDB();
-  await runSeed({ force: false });
+  await ensureInitialized();
 
   app.listen(PORT, () => {
     console.log(`[VYBORA] Server running on http://localhost:${PORT}`);
   });
 }
 
-start().catch((err) => {
-  console.error('[VYBORA] Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  start().catch((err) => {
+    console.error('[VYBORA] Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
+export default app;

@@ -8,6 +8,10 @@ let memoryServer = null;
  * starts an in-memory MongoDB instance automatically.
  */
 export async function connectDB() {
+  if (mongoose.connection.readyState === 1) {
+    return { mode: 'existing', uri: process.env.MONGODB_URI };
+  }
+
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/vybora';
 
   try {
